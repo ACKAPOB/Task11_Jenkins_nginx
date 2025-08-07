@@ -1,0 +1,85 @@
+---
+- name: Установка Jenkins и запуск nginx в Docker
+  hosts: all
+  become: yes
+
+  tasks:
+
+    - name: Ensure Jenkins user is in docker group
+      user:
+        name: jenkins
+          groups: docker
+          append: yes
+      
+    - name: Обновление apt и установка зависимостей
+      apt:
+        update_cache: yes
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - lsb-release
+          - openjdk-17-jdk
+        state: present
+
+    - name: Добавление ключа Jenkins
+      apt_key:
+        url: https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key
+        state: present
+
+    - name: Добавление репозитория Jenkins
+      apt_repository:
+        repo: deb https://pkg.jenkins.io/debian-stable binary/
+        state: present
+
+    - name: Установка Jenkins
+      apt:
+        name: jenkins
+        update_cache: yes
+        state: present
+
+    - name: Убедиться, что Jenkins запущен и включен
+      service:
+        name: jenkins
+        enabled: yes
+        state: started
+
+    - name: Установка Docker
+      apt:
+        name:
+          - docker.io
+        state: present
+
+    - name: Убедиться, что Docker запущен и включен
+      service:
+        name: docker
+        enabled: yes
+        state: started
+
+    - name: Удаление старого контейнера nginx, если есть
+      docker_container:
+        name: nginx_ci
+        state: absent
+        force_kill: true
+
+    - name: Запуск контейнера nginx с пробросом порта и монтированием HTML
+      docker_container:
+        name: nginx_ci
+        image: nginx:latest
+        ports:
+          - "9889:80"
+        volumes:
+          - "/var/www/html:/usr/share/nginx/html:ro"
+        restart_policy: always
+        state: started
+
+    - name: Вывод initialAdminPassword Jenkins
+      slurp:
+        src: /var/lib/jenkins/secrets/initialAdminPassword
+      register: jenkins_pass
+
+    - name: Показать пароль Jenkins
+      debug:
+        msg: "Initial Jenkins password: {{ jenkins_pass['content'] | b64decode }}"
+

@@ -1,0 +1,77 @@
+pipeline {
+    agent any
+
+    environment {
+        PORT = "9889"
+        INDEX_FILE = "index.html"
+        CONTAINER_NAME = "nginx_ci"
+        TELEGRAM_TOKEN = "***"
+        TELEGRAM_CHAT_ID = "***"
+    }
+
+    stages {
+        stage('Clone') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Run nginx with updated index.html') {
+            steps {
+                sh """
+                    docker rm -f \$CONTAINER_NAME || true
+                    docker run -d --name \$CONTAINER_NAME \
+                        -p \$PORT:80 \
+                        -v \$PWD/\$INDEX_FILE:/usr/share/nginx/html/index.html \
+                        nginx:latest
+                    sleep 3
+                """
+            }
+        }
+
+        stage('Check HTTP status code') {
+            steps {
+                script {
+                    def code = sh(script: "curl -s -o /dev/null -w '%{http_code}' http://localhost:\$PORT", returnStdout: true).trim()
+                    if (code != '200') {
+                        error("HTTP response code is ${code}")
+                    }
+                }
+            }
+        }
+
+        stage('Compare MD5') {
+            steps {
+                script {
+                    def md5_local = sh(script: "md5sum \$INDEX_FILE | awk '{print \$1}'", returnStdout: true).trim()
+                    def md5_remote = sh(script: "curl -s http://localhost:\$PORT | md5sum | awk '{print \$1}'", returnStdout: true).trim()
+                    if (md5_local != md5_remote) {
+                        error("MD5 mismatch: local=${md5_local}, remote=${md5_remote}")
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            sh "docker rm -f \$CONTAINER_NAME || true"
+        }
+
+        success {
+            sh '''
+                curl -s -X POST https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage \
+                    -d chat_id=${TELEGRAM_CHAT_ID} \
+                    -d text="✅ CI успешно прошёл!"
+            '''
+        }
+
+        failure {
+            sh '''
+                curl -s -X POST https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage \
+                    -d chat_id=${TELEGRAM_CHAT_ID} \
+                    -d text="❌ CI провалился!"
+            '''
+        }
+    }
+}

@@ -1,0 +1,7 @@
+all:
+  hosts:
+    jenkins:
+      ansible_host: ${ip}
+      ansible_user: ubuntu
+      ansible_ssh_private_key_file: ~/.ssh/id_ed25519
+
